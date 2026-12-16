@@ -1,6 +1,6 @@
 # canvas-sync
 
-로컬 파일과 AI Canvas 노드(파이썬 스크립트, 샌드박스 탭, 프롬프트)의 텍스트를 맞추는 Claude Code 스킬.
+로컬 파일과 AI Canvas 노드(파이썬 스크립트, 샌드박스·AI 앱 빌더 탭, 프롬프트·JSON 스키마, 에이전트 시스템 프롬프트)의 텍스트를 맞추는 Claude Code 스킬.
 파일 내용은 로컬 파이썬 스크립트(`canvas_sync.py`)가 캔버스와 직접 주고받고, Claude 는 결과 몇 줄만 본다.
 
 ## 왜 쓰나
@@ -12,7 +12,7 @@
 
 ## 설치·설정
 
-0. 사용할 프로젝트 루트 폴더를 정한다. 새로 만들어도 되고, 이미 사용 중인 프로젝트 폴더를 선택해도 된다. 이하 이를 `<프로젝트 루트>`라고 한다.
+0. 사용할 프로젝트 루트 폴더를 정한다. 이하 이를 `<프로젝트 루트>`라고 한다.
 1. 3개 파일(`SKILL.md`, `README.md`, `canvas_sync.py`)을 다음 경로에 넣는다:
    - 특정 프로젝트에서 사용: `<프로젝트 루트>/.claude/skills/canvas-sync/`
    - 모든 프로젝트에서 사용: `~/.claude/skills/canvas-sync/`
@@ -35,6 +35,7 @@
 - `push` 하면 캔버스 내용이 로컬 내용으로 바뀐다. 누가 캔버스에서 직접 고쳤을 수 있으면 `diff` 를 먼저 본다.
 - 캔버스 화면을 연 채 반영했거나 제목을 바꿨으면 새로고침한다. 안 그러면 옛 내용이 다시 저장될 수도 있다.
 - `canvas_sync.py` 를 실행하려면 **파이썬 3.8 이상**이 필요하다.
+- 빈 텍스트도 빈 파일로 받는다.
 
 ## (선택사항) 직접 실행
 
@@ -65,4 +66,3 @@ py <canvas_sync.py 경로> rename <노드 id|제목> <새 제목>  # 캔버스 �
 - `<canvas_sync.py 경로>` 는 설치 위치에 따라 다르다.
   - 특정 프로젝트: `.claude/skills/canvas-sync/canvas_sync.py`
   - 모든 프로젝트: `"$HOME/.claude/skills/canvas-sync/canvas_sync.py"` (PowerShell 에서는 `~` 가 펼쳐지지 않아 `$HOME` 을 쓴다)
-- `init --pull` 이 만드는 파일: `<이름>.py`, `<이름>/body.html·style.css·script.js·head.html`, `<이름>.prompt.md`.

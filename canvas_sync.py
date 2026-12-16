@@ -32,10 +32,13 @@
 
 init --pull 파일 이름 (프로젝트 루트 아래):
   파이썬 스크립트 -> <이름>.py
-  샌드박스        -> <이름>/body.html, style.css, script.js, head.html (텍스트가 있는 탭만)
-  (에이전트) 프롬프트 -> <이름>.prompt.md
+  샌드박스        -> <이름>/body.html, style.css, script.js, head.html, cdn.html (텍스트가 있는 탭만)
+  AI 앱 빌더      -> 샌드박스와 같은 탭 파일 + <이름>/prompt.md
+  (에이전트) 프롬프트 -> <이름>/prompt.md, <이름>/schema.json (jsonSchema)
+  데이터 변환·이미지 생성 -> <이름>.prompt.md
+  에이전트        -> <이름>.system.md (systemPrompt)
   <이름> 은 customName. 못 쓰면 새 이름을 만들고 캔버스 제목도 그 이름으로 바꾼다:
-    제목 없음 -> 노드 종류 이름 (python, sandbox, prompt, agent_prompt)
+    제목 없음 -> 노드 종류 이름 (KIND_NAMES: python, sandbox, prompt, agent_prompt, agent ...)
     다른 노드와 겹침(대소문자 무시) -> 노드 id 순으로 첫 노드만 그대로, 나머지는 <제목>_2, _3 ...
     Windows 예약어 -> <제목>_<종류 이름> (예: CON -> CON_prompt), 못 쓰는 문자 -> _
     그래도 겹치면 뒤에 _2, _3 ... 을 붙인다.
@@ -93,11 +96,14 @@ init --pull 파일 이름 (프로젝트 루트 아래):
   - server: Claude Code 에 등록된 canvas MCP 서버 이름 (`claude mcp list`). 생략하면 canvas.
   - map 의 키: 노드 id. 값의 customName 은 캔버스에 보이는 노드 제목 그대로 (제목이 없으면 "").
   - sources: {"<노드 속성>": "<로컬 파일 경로>"}.
-    - 많이 쓰는 노드의 노드 속성 (SYNC_ATTRIBUTES):
-      파이썬 스크립트 -> pythonScript
-      샌드박스 -> html, css, js, head
-      프롬프트 -> questionPrompt
-      에이전트 프롬프트 -> questionPrompt
+    - 동기화 대상 노드의 노드 속성 (SYNC_ATTRIBUTES):
+      파이썬 스크립트 (pythonScript) -> pythonScript
+      샌드박스 (sandbox) -> html, css, js, head, cdn
+      AI 앱 빌더 (AIAppBuilder) -> html, css, js, head, cdn, questionPrompt
+      프롬프트 (prompt)·에이전트 프롬프트 (agenticPrompt) -> questionPrompt, jsonSchema
+      데이터 변환 (dataTransformer)·이미지 생성 (imageGenerator) -> questionPrompt
+      에이전트 (agent) -> systemPrompt
+    - 값이 비어 있는(null) 속성도 빈 텍스트로 보고 push 할 수 있고, init --pull·pull 은 빈 파일로 받는다.
     - 그 밖의 노드는 `nodes` 명령이 보여 주는 속성 이름을 쓴다.
     - 한 노드에 <노드 속성>이 여럿이면 짝도 여럿 적는다.
     - <로컬 파일 경로>는 **설정 파일이 있는** 프로젝트 루트 기준.
@@ -122,14 +128,28 @@ IGNORE_KEY = "ignore"    # 동기화하지 않을 노드 id 목록
 CONFIG_KEYS = ("canvas", "server", "map", IGNORE_KEY)  # 설정 맨 위에 쓸 수 있는 키 (그 밖은 오타로 본다)
 ENTRY_KEYS = (NAME_KEY, SOURCES_KEY)                   # map 항목에 쓸 수 있는 키
 DEFAULT_SERVER = "canvas"
-SANDBOX_TABS = ("html", "css", "js", "head")
-# 동기화 대상인 노드 종류와 그 속성. init 은 이 속성에 파일을 짝짓고, diff 는 이 종류의 노드가 설정에 없으면 알린다.
+SANDBOX_TABS = ("html", "css", "js", "head", "cdn")
+TAB_PARAM = "sandbox"                      # 탭(SANDBOX_TABS)을 담는 객체 param
+TAB_KINDS = ("sandbox", "AIAppBuilder")    # TAB_PARAM 이 있는 노드 종류
+NULL_HASH = hashlib.sha256(b"null").hexdigest()  # 값이 null 인 param 의 해시 (빈 텍스트로 본다)
+SANDBOX_FILES = {"html": "/body.html", "css": "/style.css", "js": "/script.js", "head": "/head.html",
+                 "cdn": "/cdn.html"}
+PROMPT_FILES = {"questionPrompt": ".prompt.md", "jsonSchema": ".schema.json"}
+# 동기화 대상인 노드 종류 → {속성: init --pull 파일 접미사 (<이름> 뒤에 붙인다)}.
+# init 은 이 속성에 파일을 짝짓고 (확장자도 여기서), diff 는 이 종류의 노드가 설정에 없으면 알린다.
 SYNC_ATTRIBUTES = {
-    "pythonScript": ("pythonScript",),
-    "sandbox": SANDBOX_TABS,
-    "prompt": ("questionPrompt",),
-    "agenticPrompt": ("questionPrompt",),
+    "pythonScript": {"pythonScript": ".py"},
+    "sandbox": SANDBOX_FILES,
+    "AIAppBuilder": dict(SANDBOX_FILES, questionPrompt="/prompt.md"),
+    "prompt": PROMPT_FILES,
+    "agenticPrompt": PROMPT_FILES,
+    "dataTransformer": {"questionPrompt": ".prompt.md"},
+    "imageGenerator": {"questionPrompt": ".prompt.md"},
+    "agent": {"systemPrompt": ".system.md"},
 }
+# 속성을 알려 주는 접미사 (.prompt.md 등). init 은 다른 속성의 접미사가 붙은 파일을 후보에서 뺀다.
+NAMED_SUFFIXES = {s for attrs in SYNC_ATTRIBUTES.values() for s in attrs.values()
+                  if s.startswith(".") and s.count(".") > 1}
 USAGE = ("사용법: py <canvas_sync.py 경로> [diff [--all]] | push | pull [--force] | doctor"
          " | nodes [캔버스 id] [--tree] [--preview] | projects [검색어] | canvases <프로젝트 id>"
          " | init <캔버스 id> [서버 이름] [--pull [--keep-names] [--dry-run]]"
@@ -147,14 +167,13 @@ MAX_PROJECT_PAGES = 20   # 비슷한 이름을 찾을 때 훑을 프로젝트 �
 # pull 이 캔버스 텍스트를 받을 때
 READ_BYTES = 16384     # param_text_read 한 번에 받을 최대 UTF-8 바이트 (서버 상한)
 MAX_READS = 10000      # 한 값을 이어 읽는 요청 수 상한 (무한 반복 방지)
-PULL_FILES = {"html": "body.html", "css": "style.css", "js": "script.js", "head": "head.html"}  # sandbox 탭 -> 파일
-PULL_SUFFIXES = {"questionPrompt": "prompt"}  # 그 밖의 속성 -> <이름>.<접미>.md (없으면 속성 이름)
 MAX_NAME = 100         # 파일 이름으로 쓸 customName 길이 상한
 BAD_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # Windows 파일 이름에 못 쓰는 문자
 RESERVED_NAMES = ({"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)}
                   | {"LPT%d" % i for i in range(1, 10)})  # Windows 예약어 (확장자가 붙어도 안 된다)
 KIND_NAMES = {"pythonScript": "python", "sandbox": "sandbox", "prompt": "prompt",
-              "agenticPrompt": "agent_prompt"}  # 제목 없는 노드에 init --pull 이 붙일 이름
+              "agenticPrompt": "agent_prompt", "AIAppBuilder": "app_builder", "agent": "agent",
+              "dataTransformer": "transformer", "imageGenerator": "image_prompt"}  # 제목 없는 노드에 붙일 이름
 
 # init 이 파일을 찾을 때
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", "dist", "build"}  # 점(.)으로 시작하는 폴더도 건너뛴다
@@ -164,6 +183,7 @@ TAB_HINTS = {  # sandbox 탭마다 파일 이름에 흔히 들어가는 단어
     "head": ("head",),
     "css": ("style", "styles"),
     "js": ("script", "main", "app"),
+    "cdn": ("cdn",),
 }
 
 try:
@@ -261,6 +281,11 @@ def load_config():
     return root, cfg
 
 
+def is_tab(kind, attribute):
+    """노드 속성이 TAB_PARAM 안의 탭인가. sandbox 노드는 모든 속성을 탭으로 본다 (잘못 쓴 탭 이름을 badtab 으로 잡게)."""
+    return kind == "sandbox" or (kind in TAB_KINDS and attribute in SANDBOX_TABS)
+
+
 def targets(cfg, nodes):
     """map → [(node_id, param, key, 파일)]. key 는 sandbox 탭 이름, 그 밖에는 None.
 
@@ -268,9 +293,10 @@ def targets(cfg, nodes):
     """
     out = []
     for node_id, value in cfg["map"].items():
-        kind = nodes.get(node_id, {}).get("name") or ("sandbox" if node_id.startswith("node-sandbox-") else "")
+        kind = nodes.get(node_id, {}).get("name") or next(
+            (k for k in TAB_KINDS if node_id.startswith("node-%s-" % k)), "")
         for key, file in value[SOURCES_KEY].items():
-            out.append((node_id, "sandbox", key, file) if kind == "sandbox" else (node_id, key, None, file))
+            out.append((node_id, TAB_PARAM, key, file) if is_tab(kind, key) else (node_id, key, None, file))
     return out
 
 
@@ -445,6 +471,10 @@ def read_canvas(mcp, cfg, graph_read=None):
                 current[(node_id, param, s["path"].lstrip("/"))] = s["sha256"]
             elif s["path"] == "":
                 current[(node_id, param, None)] = s["sha256"]
+        # 새 노드의 프롬프트처럼 값이 null 인 동기화 대상 속성은 빈 텍스트로 본다 (push 로 채울 수 있게)
+        if (param != TAB_PARAM and (node_id, param, None) not in current and meta.get("param_sha256") == NULL_HASH
+                and param in SYNC_ATTRIBUTES.get(nodes[node_id].get("name"), ())):
+            current[(node_id, param, None)] = sha("")
     return nodes, current, param_hash
 
 
@@ -625,7 +655,7 @@ def text_attributes(node):
     out = []
     for param in (node.get("data") or {}).get("params") or []:
         name, value = param.get("name"), param.get("value")
-        if kind == "sandbox" and name == "sandbox":
+        if kind in TAB_KINDS and name == TAB_PARAM:
             out.extend((tab, text_length((value or {}).get(tab))) for tab in SANDBOX_TABS)
         elif param.get("valueType") == "string":
             long_text = is_omitted(value) or (isinstance(value, str) and (
@@ -660,14 +690,14 @@ def previews(mcp, canvas_id, node):
     for attribute, chars in text_attributes(node):
         if not chars:
             continue
-        param = "sandbox" if kind == "sandbox" else attribute
+        param = TAB_PARAM if is_tab(kind, attribute) else attribute
         value = param_value(node, param)
-        if kind == "sandbox":
+        if param == TAB_PARAM:
             value = (value or {}).get(attribute)
         if not isinstance(value, str):
             args = {"canvas": canvas_id, "node_id": node["id"], "param": param, "start": 0,
                     "max_bytes": PREVIEW_BYTES}
-            if kind == "sandbox":
+            if param == TAB_PARAM:
                 args["path"] = "/" + attribute
             try:
                 value = mcp.call_raw("param_text_read", args)[1]
@@ -862,11 +892,9 @@ def local_files(root):
 
 
 def wanted_extensions(kind, attribute):
-    if attribute == "pythonScript":
-        return (".py",)
-    if kind == "sandbox":
-        return (".html",) if attribute == "head" else ("." + attribute,)  # html/css/js 탭 이름 = 확장자
-    return PROMPT_EXTS
+    """init 이 짝지을 파일 확장자: SYNC_ATTRIBUTES 접미사의 확장자 (.md 면 .txt 도)."""
+    extension = os.path.splitext(SYNC_ATTRIBUTES.get(kind, {}).get(attribute, ".md"))[1]
+    return PROMPT_EXTS if extension == ".md" else (extension,)
 
 
 def best_files(node, attribute, files):
@@ -874,14 +902,26 @@ def best_files(node, attribute, files):
 
     점수 = 노드 제목 단어(sandbox 는 탭 힌트 단어 포함)와 파일 이름 단어가 겹치는 비율.
     예: 제목 py_load_data ↔ load_data.py 는 {load, data} / {py, load, data} = 0.67
+    파일 이름이 이 속성의 접미사(.system.md 등)로 끝나면 접미사를 빼고 보고, 다른 속성의 접미사로 끝나면 뺀다.
     """
     want = words(canvas_name(node))
-    if node["name"] == "sandbox":
-        want |= set(TAB_HINTS[attribute])
+    if is_tab(node["name"], attribute):
+        want |= set(TAB_HINTS.get(attribute, ()))
     extensions = wanted_extensions(node["name"], attribute)
+    own = SYNC_ATTRIBUTES.get(node["name"], {}).get(attribute, "")
+    if own.startswith("/"):  # 폴더 안 파일 (예: AI 앱 빌더 /prompt.md) 은 파일 이름 단어도 힌트로
+        want |= words(os.path.splitext(own[1:])[0])
     scored = []
     for path in files:
-        stem, extension = os.path.splitext(path.rsplit("/", 1)[-1])
+        parts = path.rsplit("/", 2)
+        base = parts[-1]
+        if own.startswith(".") and len(parts) > 1 and base.lower() == own[1:]:
+            base = parts[-2] + os.path.splitext(own)[1]  # 폴더로 묶인 a/prompt.md → a.md
+        elif own.startswith(".") and own.count(".") > 1 and base.lower().endswith(own):
+            base = base[:-len(own)] + os.path.splitext(own)[1]  # a.system.md → a.md
+        elif any(base.lower().endswith(s) for s in NAMED_SUFFIXES):
+            continue
+        stem, extension = os.path.splitext(base)
         have = words(stem)
         if extension.lower() in extensions and want & have:
             scored.append((len(want & have) / len(want | have), path))
@@ -1012,6 +1052,8 @@ def read_value(mcp, canvas_id, node_id, param, path):
 
 def fetch(mcp, canvas_id, item):
     """캔버스 텍스트를 받아 해시로 검증한다 → (파일에 쓸 LF 텍스트, 줄바꿈이 섞여 diff 가 update 로 볼지, 캔버스 글자 수)"""
+    if item.expected == sha(""):  # 빈 텍스트·null: 받을 것이 없다
+        return "", False, 0
     raw = read_value(mcp, canvas_id, item.node_id, item.param, "/" + item.key if item.key else "")
     if sha(raw) != item.expected:  # expected = 서버가 잘리지 않은 전체 값으로 계산한 해시
         raise PullError("받은 내용이 캔버스 해시와 다르다 (읽는 사이 바뀌었거나 덜 받았다)")
@@ -1053,7 +1095,7 @@ def file_names(nodes):
     이유가 있는 노드는 파일 이름을 새로 만들고, init --pull 이 캔버스 제목도 그 이름으로 바꾼다.
     - 제목을 그대로 쓸 수 있고 겹치지 않으면 그대로 쓴다.
     - 겹치는 제목(대소문자 무시, 종류 무관)은 노드 id 순으로 첫 노드만 그대로 쓰고 나머지는 뒤에 _2, _3 을 붙인다.
-    - 제목이 없으면 노드 종류 이름(python, sandbox, prompt, agent_prompt), 못 쓰는 문자는 _ 로 바꾼다.
+    - 제목이 없으면 노드 종류 이름(KIND_NAMES), 못 쓰는 문자는 _ 로 바꾼다.
     결과는 노드 id 순서로만 정해져 캔버스가 노드를 돌려주는 순서에 따라 바뀌지 않는다.
     """
     ids = sorted(node_id for node_id, node in nodes.items() if node.get("name") in SYNC_ATTRIBUTES)
@@ -1087,12 +1129,12 @@ def set_title(mcp, canvas_id, node_id, title):
 
 
 def pull_file(name, kind, attribute):
-    """init --pull 이 만들 파일의 상대 경로 ("/" 구분)."""
-    if kind == "sandbox":
-        return name + "/" + PULL_FILES[attribute]
-    if attribute == "pythonScript":
-        return name + ".py"
-    return "%s.%s.md" % (name, PULL_SUFFIXES.get(attribute, attribute))
+    """init --pull 이 만들 파일의 상대 경로 ("/" 구분). 속성이 여럿인 노드는 폴더로 묶는다 (a.prompt.md → a/prompt.md)."""
+    attrs = SYNC_ATTRIBUTES.get(kind, {})
+    suffix = attrs.get(attribute, ".%s.md" % attribute)
+    if len(attrs) > 1 and suffix.startswith("."):
+        suffix = "/" + suffix[1:]
+    return name + suffix
 
 
 def pull_item(node_id, param, key, file, expected, name):
@@ -1104,9 +1146,7 @@ def skip_reason(item):
     if not item.expected:
         return ("empty", "(캔버스에 이 탭이 없다, 파일 안 씀)") if item.param == "sandbox" else \
                ("notext", "(캔버스에 없거나 문자열이 아닌 param, 파일 안 씀)")
-    if item.expected == sha(""):
-        return "empty", "(캔버스 텍스트 비어 있음, 파일 안 씀)"
-    return None
+    return None  # 빈 텍스트(null 포함)도 빈 파일로 쓴다: 나중에 캔버스에서 채워도 파일 구성이 그대로라 git 에서 편하다
 
 
 def fetch_all(mcp, canvas_id, items):
@@ -1237,7 +1277,7 @@ def init_pull(mcp, canvas_id, server_name, root, keep_names=False, dry_run=False
         entry[SOURCES_KEY][item.key or item.param] = item.file
     path = write_config(root, cfg)
     changed = len(retitle) - len(title_failed) if not keep_names else 0
-    print("설정을 만들었다: %s (로컬에 쓴 파일 %d개, 비었거나 텍스트 없어 건너뜀 %d개, 실패 %d개). "
+    print("설정을 만들었다: %s (로컬에 쓴 파일 %d개, 텍스트 없어 건너뜀 %d개, 실패 %d개). "
           "캔버스 제목 %d개를 파일 이름에 맞췄다%s. 다음: diff"
           % (path, len(written), skipped, len(failed), changed,
              " (열린 캔버스 화면은 새로고침한다)" if changed else ""))

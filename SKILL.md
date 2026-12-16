@@ -1,6 +1,6 @@
 ---
 name: canvas-sync
-description: Sync local files into AI Canvas node text (python code, sandbox tabs, prompts) without spending tokens on file content, by running a local script that calls the canvas MCP HTTP endpoint directly. Use when the user wants to push/deploy/reflect local code to an AI Canvas, compare local files with canvas nodes, or set up that sync for a project. Prefer this over passing file contents through canvas MCP tool arguments (param_text_patch, node_update).
+description: Sync local files into AI Canvas node text (python code, sandbox/app-builder tabs, prompts, agent system prompts, JSON schemas) without spending tokens on file content, by running a local script that calls the canvas MCP HTTP endpoint directly. Use when the user wants to push/deploy/reflect local code to an AI Canvas, compare local files with canvas nodes, or set up that sync for a project. Prefer this over passing file contents through canvas MCP tool arguments (param_text_patch, node_update).
 ---
 
 # canvas-sync
@@ -10,7 +10,7 @@ enter your context. Run `py "<skill dir>/canvas_sync.py" <command>` (else `pytho
 folder). Bare `/canvas-sync` → run it with no command: `diff` if configured, else a project search by folder name.
 
 ## Rules
-- Ask every question in Korean.
+- Ask every question in Korean via AskUserQuestion (plain text only if the tool is unavailable).
 - Never pass file contents to canvas MCP tools; never print/log/write the token.
 - `diff` before `push` (unless told to push anyway) and before `pull --force` (needs a yes; overwrites local files).
 - Files, config paths, node titles: only via `move` / `rename`, never by hand or canvas MCP.
@@ -30,8 +30,10 @@ folder). Bare `/canvas-sync` → run it with no command: `diff` if configured, e
   0 hits → loose-name fallback.
 - `init <canvas id> [server]`: pairs nodes with existing files by name (`pair` / `unsure` / `nofile`).
 - `init <canvas id> --pull [--keep-names] [--dry-run]`: empty folder. Writes `<name>.py`, `<name>/body.html|style.css|
-  script.js|head.html`, `<name>.prompt.md` + config. Unusable titles get a fixed name, also set on the canvas
-  (`renamed`) unless `--keep-names`. `--dry-run` prints `plan` / `rename` / `clash` only.
+  script.js|head.html|cdn.html` (+`prompt.md` for AIAppBuilder), `<name>/prompt.md|schema.json` for prompt nodes,
+  `<name>.prompt.md|system.md` + config. Empty texts become empty files.
+  Unusable titles get a fixed name, also set on the canvas (`renamed`) unless `--keep-names`. `--dry-run` prints
+  `plan` / `rename` / `clash` only.
 - `move <node> <place> [...]`: files + config, all-or-nothing, never overwrites. Place = folder if sandbox/multi-file
   or ends in `/`, else file path.
 - `rename <node> <title>`: canvas + config title. `<node>` = id or config title (case-insensitive, unique).
@@ -40,7 +42,7 @@ folder). Bare `/canvas-sync` → run it with no command: `diff` if configured, e
 ```json
 {"canvas": "<canvas id>",
  "map": {"<node id>": {"customName": "py_load", "sources": {"pythonScript": "backend/load.py"}},
-         "<sandbox id>": {"customName": "", "sources": {"html": "web/body.html", "css": "web/style.css", "js": "web/script.js", "head": "web/head.html"}},
+         "<sandbox id>": {"customName": "", "sources": {"html": "web/body.html", "css": "web/style.css", "js": "web/script.js", "head": "web/head.html", "cdn": "web/cdn.html"}},
          "<prompt id>": {"customName": "agent_qa", "sources": {"questionPrompt": "prompts/q.md"}}}}
 ```
 `customName` verbatim from `nodes` (`""` if none); paths relative to the config; other attribute names from `nodes`.
@@ -50,13 +52,16 @@ folder). Bare `/canvas-sync` → run it with no command: `diff` if configured, e
 1. Canvas id: URL `.../canvas/<id>`, the no-command run / `projects` → `canvases`, or ask (Rules).
 2. Files exist → `init <id>`; settle `unsure` / `nofile` with the user (`map` or `ignore`). Empty folder →
    `init <id> --pull --dry-run`; if it shows `rename` lines, ask; then `--pull` (`--keep-names` if declined).
-   Offer "Organizing files".
+   Run "Organizing files".
 3. Git repo → ask whether to commit or `.gitignore` the config (no token).
 4. `doctor` → `diff`. Many `update`s = likely wrong pairs. Connection error → `claude mcp list`, set `"server"`.
 
 ## Organizing files
-1. Use `nodes --tree --preview` only (containers = groups, edges = data flow); don't open files.
-2. Propose folder → title → new path → new title, with reasons; offer the new file stem as title. Wait for approval.
+1. Use `nodes --tree --preview` only (containers = groups, edges = data flow); don't open files. Folder per
+   container, then per connected workflow; unconnected nodes by kind.
+2. Unless told to just do it, ask: organize now?, grouping (workflow/kind/keep; only if edges),
+   rename titles (changes shared canvas). Then propose folder → title → new path → new title, with reasons; offer
+   the new file stem as title. Wait for approval.
 3. One `move` with all pairs, then `rename`s, then `diff` (all `same`). Report the tree.
 
 ## Everyday
